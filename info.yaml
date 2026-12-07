@@ -1,0 +1,62 @@
+# Tiny Tapeout project information
+project:
+  title:        "CADDIE-SAFE-1 Dual-FOC & Safety ASIC"
+  author:       "Jonathan Wu"
+  discord:      ""
+  description:  "Dual 7-segment SVPWM motor modulator, <3ns hardware Safe-Torque-Off (STO), 60s hot-swap FSM & AUTOSAR CRC-8 SPI guard."
+  language:     "Verilog"
+  clock_hz:     50000000
+
+  # How many tiles your design occupies? A single tile is about 167x108 uM.
+  tiles: "2x2"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2 or 8x2
+
+  # Your top module name must start with "tt_um_".
+  top_module:  "tt_um_caddie_safe1"
+
+  # List your project's source files here.
+  # Source files must be in ./src and you must list each source file separately, one per line.
+  # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
+  source_files:
+    - "autosar_crc8.v"
+    - "svpwm_foc_axis.v"
+    - "cordic_foc_loop.v"
+    - "as5047p_spi_master.v"
+    - "safety_sto_fsm.v"
+    - "spi_reg_if.v"
+    - "caddie_safe1_top.v"
+    - "tt_um_caddie_safe1.v"
+
+# The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
+pinout:
+  # Inputs
+  ui[0]: "estop_n (Active-LOW NC E-Stop)"
+  ui[1]: "pack_pres_n (Active-LOW Battery PRES#)"
+  ui[2]: "ovp_n (Active-LOW >30.5V Bus OVP)"
+  ui[3]: "ocp_n (Active-LOW >70.0A Bus OCP)"
+  ui[4]: "vbus_pg (Active-HIGH >=22.0V PG)"
+  ui[5]: "spi_cs_n (SPI Chip Select)"
+  ui[6]: "spi_sck (SPI Clock <=10MHz)"
+  ui[7]: "spi_mosi (SPI Host MOSI)"
+
+  # Outputs
+  uo[0]: "l_pwm_uh (Left Motor U High)"
+  uo[1]: "l_pwm_ul (Left Motor U Low)"
+  uo[2]: "l_pwm_vh (Left Motor V High)"
+  uo[3]: "l_pwm_vl (Left Motor V Low)"
+  uo[4]: "l_pwm_wh (Left Motor W High)"
+  uo[5]: "l_pwm_wl (Left Motor W Low)"
+  uo[6]: "contactor_en (Main Contactor Enable)"
+  uo[7]: "emb_release_en (Hill-Hold Brake Release)"
+
+  # Bidirectional pins
+  uio[0]: "r_pwm_uh (Right Motor U High)"
+  uio[1]: "r_pwm_ul (Right Motor U Low)"
+  uio[2]: "r_pwm_vh (Right Motor V High)"
+  uio[3]: "r_pwm_vl (Right Motor V Low)"
+  uio[4]: "r_pwm_wh (Right Motor W High)"
+  uio[5]: "r_pwm_wl (Right Motor W Low)"
+  uio[6]: "spi_miso (SPI Telemetry MISO)"
+  uio[7]: "pwr_bridge_en (Pre-Charge / 60s Hold-Up)"
+
+# Do not change!
+yaml_version: 6
