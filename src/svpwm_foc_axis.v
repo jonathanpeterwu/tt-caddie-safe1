@@ -13,7 +13,8 @@
  */
 module svpwm_foc_axis #(
     parameter [10:0] HALF_PERIOD      = 11'd1000,
-    parameter [7:0]  MIN_DEADTIME_CLK = 8'd4
+    parameter [7:0]  MIN_DEADTIME_CLK = 8'd4,
+    parameter [0:0]  PIPELINE_SVPWM   = 1'b1
 ) (
     input  wire               clk,
     input  wire               rst_n,
@@ -50,28 +51,51 @@ module svpwm_foc_axis #(
     wire signed [19:0] s3_b_q7   = (beta_ext <<< 7) - (beta_ext <<< 4) - beta_ext;
     wire signed [19:0] s3_b_sh   = s3_b_q7 >>> 4;
 
-    // Pipeline Stage 1: Latch scaled Q3 alpha/beta terms
+    // Optional 4-stage arithmetic pipeline (1'b1 for iCE40 LUT4 Fmax; 1'b0 for SKY130 2x2 area)
     reg signed [15:0] va_s1_q, half_a_s1_q, s3_b_s1_q;
-    // Pipeline Stage 2: Latch 3-phase Inverse Clarke voltages (Q3)
     reg signed [15:0] va_q8, vb_q8, vc_q8;
-    // Pipeline Stage 3: Latch delayed phase voltages & min/max midpoint sum
     reg signed [15:0] va_s3_q, vb_s3_q, vc_s3_q, vmid_s3_q;
-    // Pipeline Stage 4: Latch Space-Vector zero-sequence injected phase duties
     reg signed [12:0] u_sv, v_sv, w_sv;
 
-    // Parallel pairwise comparisons so vmax/vmin take 1 comparator depth instead of 2!
-    wire ab_gt = (va_q8 > vb_q8);
-    wire ac_gt = (va_q8 > vc_q8);
-    wire bc_gt = (vb_q8 > vc_q8);
+    wire signed [15:0] va_s1_m     = PIPELINE_SVPWM ? va_s1_q     : va_comb;
+    wire signed [15:0] half_a_s1_m = PIPELINE_SVPWM ? half_a_s1_q : half_a;
+    wire signed [15:0] s3_b_s1_m   = PIPELINE_SVPWM ? s3_b_s1_q   : s3_b_sh[15:0];
 
-    wire signed [15:0] vmax_q8 = (ab_gt && ac_gt) ? va_q8 : (bc_gt ? vb_q8 : vc_q8);
-    wire signed [15:0] vmin_q8 = (!ab_gt && !ac_gt) ? va_q8 : (!bc_gt ? vb_q8 : vc_q8);
+    wire signed [15:0] va_q8_w     = va_s1_m;
+    wire signed [15:0] vb_q8_w     = -half_a_s1_m + s3_b_s1_m;
+    wire signed [15:0] vc_q8_w     = -half_a_s1_m - s3_b_s1_m;
+
+    wire signed [15:0] va_q8_m     = PIPELINE_SVPWM ? va_q8       : va_q8_w;
+    wire signed [15:0] vb_q8_m     = PIPELINE_SVPWM ? vb_q8       : vb_q8_w;
+    wire signed [15:0] vc_q8_m     = PIPELINE_SVPWM ? vc_q8       : vc_q8_w;
+
+    // Parallel pairwise comparisons so vmax/vmin take 1 comparator depth instead of 2!
+    wire ab_gt = (va_q8_m > vb_q8_m);
+    wire ac_gt = (va_q8_m > vc_q8_m);
+    wire bc_gt = (vb_q8_m > vc_q8_m);
+
+    wire signed [15:0] vmax_q8 = (ab_gt && ac_gt) ? va_q8_m : (bc_gt ? vb_q8_m : vc_q8_m);
+    wire signed [15:0] vmin_q8 = (!ab_gt && !ac_gt) ? va_q8_m : (!bc_gt ? vb_q8_m : vc_q8_m);
     wire signed [15:0] vmid_w  = (vmax_q8 + vmin_q8) >>> 1;
 
-    wire signed [15:0] u_sv_sh = (va_s3_q - vmid_s3_q) >>> 4;
-    wire signed [15:0] v_sv_sh = (vb_s3_q - vmid_s3_q) >>> 4;
-    wire signed [15:0] w_sv_sh = (vc_s3_q - vmid_s3_q) >>> 4;
-    wire _unused_sv = &{1'b0, s3_b_sh[19:16], u_sv_sh[15:13], v_sv_sh[15:13], w_sv_sh[15:13]};
+    wire signed [15:0] va_s3_m   = PIPELINE_SVPWM ? va_s3_q   : va_q8_m;
+    wire signed [15:0] vb_s3_m   = PIPELINE_SVPWM ? vb_s3_q   : vb_q8_m;
+    wire signed [15:0] vc_s3_m   = PIPELINE_SVPWM ? vc_s3_q   : vc_q8_m;
+    wire signed [15:0] vmid_s3_m = PIPELINE_SVPWM ? vmid_s3_q : vmid_w;
+
+    wire signed [15:0] u_sv_sh = (va_s3_m - vmid_s3_m) >>> 4;
+    wire signed [15:0] v_sv_sh = (vb_s3_m - vmid_s3_m) >>> 4;
+    wire signed [15:0] w_sv_sh = (vc_s3_m - vmid_s3_m) >>> 4;
+
+    wire signed [12:0] u_sv_m  = PIPELINE_SVPWM ? u_sv : u_sv_sh[12:0];
+    wire signed [12:0] v_sv_m  = PIPELINE_SVPWM ? v_sv : v_sv_sh[12:0];
+    wire signed [12:0] w_sv_m  = PIPELINE_SVPWM ? w_sv : w_sv_sh[12:0];
+
+    wire _unused_sv = &{
+        1'b0, s3_b_sh[19:16], u_sv_sh[15:13], v_sv_sh[15:13], w_sv_sh[15:13],
+        va_s1_q, half_a_s1_q, s3_b_s1_q, va_q8, vb_q8, vc_q8,
+        va_s3_q, vb_s3_q, vc_s3_q, vmid_s3_q, u_sv, v_sv, w_sv
+    };
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -85,13 +109,13 @@ module svpwm_foc_axis #(
             half_a_s1_q <= half_a;
             s3_b_s1_q   <= s3_b_sh[15:0];
 
-            va_q8       <= va_s1_q;
-            vb_q8       <= -half_a_s1_q + s3_b_s1_q;
-            vc_q8       <= -half_a_s1_q - s3_b_s1_q;
+            va_q8       <= va_q8_w;
+            vb_q8       <= vb_q8_w;
+            vc_q8       <= vc_q8_w;
 
-            va_s3_q     <= va_q8;
-            vb_s3_q     <= vb_q8;
-            vc_s3_q     <= vc_q8;
+            va_s3_q     <= va_q8_m;
+            vb_s3_q     <= vb_q8_m;
+            vc_s3_q     <= vc_q8_m;
             vmid_s3_q   <= vmid_w;
 
             u_sv        <= u_sv_sh[12:0];
@@ -119,9 +143,9 @@ module svpwm_foc_axis #(
         end
     endfunction
 
-    wire [10:0] next_duty_u = clamp_duty(mid_cnt + {u_sv[12], u_sv}, max_cnt);
-    wire [10:0] next_duty_v = clamp_duty(mid_cnt + {v_sv[12], v_sv}, max_cnt);
-    wire [10:0] next_duty_w = clamp_duty(mid_cnt + {w_sv[12], w_sv}, max_cnt);
+    wire [10:0] next_duty_u = clamp_duty(mid_cnt + {u_sv_m[12], u_sv_m}, max_cnt);
+    wire [10:0] next_duty_v = clamp_duty(mid_cnt + {v_sv_m[12], v_sv_m}, max_cnt);
+    wire [10:0] next_duty_w = clamp_duty(mid_cnt + {w_sv_m[12], w_sv_m}, max_cnt);
 
     // -------------------------------------------------------------------------
     // 2. Symmetric Up/Down Triangle Carrier & Double-Buffered Duty Shadow Latch

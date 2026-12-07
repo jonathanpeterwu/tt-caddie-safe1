@@ -337,7 +337,8 @@ module caddie_safe1_top #(
     wire [10:0] du_r, dv_r, dw_r;
 
     svpwm_foc_axis #(
-        .HALF_PERIOD (PWM_HALF_PERIOD)
+        .HALF_PERIOD    (PWM_HALF_PERIOD),
+        .PIPELINE_SVPWM (ENABLE_ONCHIP_CORDIC)
     ) u_foc_left (
         .clk             (clk),
         .rst_n           (rst_n),
@@ -359,7 +360,8 @@ module caddie_safe1_top #(
     );
 
     svpwm_foc_axis #(
-        .HALF_PERIOD (PWM_HALF_PERIOD)
+        .HALF_PERIOD    (PWM_HALF_PERIOD),
+        .PIPELINE_SVPWM (ENABLE_ONCHIP_CORDIC)
     ) u_foc_right (
         .clk             (clk),
         .rst_n           (rst_n),
